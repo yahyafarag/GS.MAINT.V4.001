@@ -127,18 +127,21 @@ export default function SeedPage() {
           list_config: {
             title: "بلاغات الصيانة",
             columns: [
-              { key: "id", label: "رقم البلاغ", "type": "text", hidden: true },
-              { key: "asset_name", label: "الأصل / المعدة", "type": "text" },
-              { key: "priority", label: "الأولوية", "type": "badge", "variant": "priority" },
+              { key: "ticket_number", label: "رقم البلاغ", "type": "text" },
+              { key: "title", label: "العنوان", "type": "text" },
               { key: "status", label: "الحالة", "type": "badge", "variant": "status" },
+              { key: "priority", label: "الأولوية", "type": "badge", "variant": "priority" },
               { key: "created_at", label: "تاريخ البلاغ", "type": "date" }
             ]
           },
           form_config: {
             fields: [
-              { key: "asset_name", label: "اسم المعدة", "type": "text", required: true },
-              { key: "description", label: "وصف العطل", "type": "textarea", required: true },
-              { key: "priority", label: "الأولوية", "type": "select", "options": ["low", "medium", "high", "critical"], "required": true }
+              { key: "title", label: "عنوان البلاغ", "type": "text", required: true },
+              { key: "branch_id", label: "الفرع", "type": "select", "dataSource": "branches", "required": true },
+              { key: "asset_id", label: "الأصل المعطل", "type": "select", "dataSource": "maintenance_assets", "required": true },
+              { key: "category_id", label: "نوع العطل", "type": "select", "dataSource": "fault_categories", "required": true },
+              { key: "priority", label: "الأولوية", "type": "select", "options": ["low", "medium", "high", "critical"], "required": true },
+              { key: "description", label: "وصف العطل", "type": "textarea", required: true }
             ]
           }
         },
@@ -159,6 +162,56 @@ export default function SeedPage() {
               { key: "quantity", label: "الكمية الأولية", type: "number", required: true },
               { key: "price", label: "السعر", type: "number", required: true },
               { key: "min_threshold", label: "الحد الأدنى للتنبيه", type: "number", required: true }
+            ]
+          }
+        },
+        {
+          table_name: 'branches',
+          list_config: {
+            title: "قائمة الفروع",
+            columns: [
+              { key: "name", label: "اسم الفرع", "type": "text" },
+              { key: "brand", label: "العلامة التجارية", "type": "text" },
+              { key: "sector", label: "القطاع", "type": "text" },
+              { key: "city", label: "المدينة", "type": "text" },
+              { key: "governorate", label: "المحافظة", "type": "text" },
+              { key: "phone", label: "رقم الهاتف", "type": "text" },
+              { key: "created_at", label: "تاريخ الإضافة", "type": "date" }
+            ]
+          },
+          form_config: {
+            title: "بيانات الفرع",
+            fields: [
+              { key: "name", label: "اسم الفرع", "type": "text", required: true },
+              { key: "brand", label: "العلامة التجارية", "type": "text" },
+              { key: "sector", label: "القطاع", "type": "text" },
+              { key: "city", label: "المدينة", "type": "text" },
+              { key: "governorate", label: "المحافظة", "type": "text" },
+              { key: "address", label: "العنوان", "type": "textarea" },
+              { key: "phone", label: "رقم الهاتف", "type": "text" },
+              { key: "latitude", label: "دائرة العرض (Lat)", "type": "number" },
+              { key: "longitude", label: "خط الطول (Lng)", "type": "number" }
+            ]
+          }
+        },
+        {
+          table_name: 'profiles',
+          list_config: {
+            title: "قائمة الموظفين",
+            columns: [
+              { key: "full_name", label: "الاسم الكامل", "type": "text" },
+              { key: "email", label: "البريد الإلكتروني", "type": "text" },
+              { key: "role", label: "الدور الوظيفي", "type": "badge", "variant": "status" },
+              { key: "branches.name", label: "الفرع", "type": "text" },
+              { key: "created_at", label: "تاريخ الانضمام", "type": "date" }
+            ]
+          },
+          form_config: {
+            title: "بيانات الموظف",
+            fields: [
+              { key: "full_name", label: "الاسم الكامل", "type": "text", required: true },
+              { key: "role", label: "الدور الوظيفي", "type": "select", "options": ["admin", "manager", "technician"], required: true },
+              { key: "branch_id", label: "الفرع", "type": "select", "dataSource": "branches", "dataLabel": "name" }
             ]
           }
         }

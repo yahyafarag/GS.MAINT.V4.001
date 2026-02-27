@@ -13,15 +13,10 @@ export default function LoginPage() {
     e.preventDefault();
     setLoading(true);
     try {
-      // For MVP: We map employee code to email
-      // In production: You'd query the profiles table to find the email
-      const email = `${employeeCode}@fsc.local`;
-      const password = 'password123'; // Default password for MVP
-      
-      await signIn(email, password);
+      await signIn(employeeCode);
       navigate('/');
-    } catch (error) {
-      alert('فشل تسجيل الدخول. تأكد من كود الموظف.');
+    } catch (error: any) {
+      alert(error.message || 'فشل تسجيل الدخول. تأكد من كود الموظف.');
     } finally {
       setLoading(false);
     }
@@ -29,6 +24,11 @@ export default function LoginPage() {
 
   return (
     <div className="min-h-screen bg-slate-950 flex items-center justify-center p-4 relative overflow-hidden">
+      {/* Editorial Background Text */}
+      <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 text-[30vw] font-black text-slate-900/40 select-none pointer-events-none font-mono tracking-tighter leading-none whitespace-nowrap">
+        MD.HOLDING
+      </div>
+
       {/* Background Accents */}
       <div className="absolute top-0 left-0 w-full h-2 bg-gradient-to-r from-blue-600 via-amber-500 to-red-600"></div>
       <div className="absolute -top-24 -left-24 w-96 h-96 bg-blue-600/10 rounded-full blur-3xl"></div>

@@ -16,6 +16,7 @@ export interface FormField {
   required?: boolean;
   options?: string[]; // For static dropdowns
   dataSource?: string; // For dynamic dropdowns (e.g., 'sectors', 'branches')
+  dataLabel?: string; // Column to display in dropdown (e.g., 'name', 'full_name')
   placeholder?: string;
 }
 
@@ -27,7 +28,7 @@ export interface FormConfig {
 export interface ColumnConfig {
   key: string;
   label: string;
-  type: 'text' | 'number' | 'date' | 'badge' | 'boolean' | 'image';
+  type: 'text' | 'number' | 'date' | 'badge' | 'boolean' | 'image' | 'stars' | 'currency';
   variant?: 'status' | 'priority'; // For badges
   hidden?: boolean;
 }

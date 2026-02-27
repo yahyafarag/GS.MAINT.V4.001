@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { supabase } from '../lib/supabase';
-import { Loader2, Save, Plus, Trash2, RefreshCw, Code, Edit2, Check, X, Eye, Settings, LayoutTemplate, Sparkles } from 'lucide-react';
-import { GoogleGenAI } from '@google/genai';
+import { Loader2, Save, Plus, Trash2, RefreshCw, Code, Edit2, Check, X, Eye, Settings, LayoutTemplate, ArrowUp, ArrowDown, Copy, HelpCircle, Search } from 'lucide-react';
 
 interface FieldConfig {
   key: string;
@@ -21,7 +20,6 @@ export default function SchemaEditorPage() {
   const [saving, setSaving] = useState(false);
   const [editingField, setEditingField] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<'editor' | 'list' | 'preview'>('editor');
-  const [isPredicting, setIsPredicting] = useState(false);
 
   // New Field State
   const [newField, setNewField] = useState<FieldConfig>({
@@ -42,10 +40,94 @@ export default function SchemaEditorPage() {
 
   // Temp state for options input (comma separated)
   const [optionsInput, setOptionsInput] = useState('');
+  const [availableColumns, setAvailableColumns] = useState<string[]>([]);
+  const [showTechnicalDetails, setShowTechnicalDetails] = useState(false);
+
+  // Smart Translations Dictionary
+  const COLUMN_TRANSLATIONS: Record<string, string> = {
+    id: 'المعرف',
+    created_at: 'تاريخ الإنشاء',
+    updated_at: 'تاريخ التحديث',
+    name: 'الاسم',
+    title: 'العنوان',
+    description: 'الوصف',
+    status: 'الحالة',
+    priority: 'الأولوية',
+    type: 'النوع',
+    user_id: 'المستخدم',
+    assigned_to: 'مسند إلى',
+    branch_id: 'الفرع',
+    notes: 'ملاحظات',
+    phone: 'رقم الهاتف',
+    email: 'البريد الإلكتروني',
+    address: 'العنوان',
+    quantity: 'الكمية',
+    price: 'السعر',
+    total: 'الإجمالي',
+    date: 'التاريخ',
+    image: 'الصورة',
+    avatar: 'الصورة الشخصية',
+    role: 'الدور',
+    active: 'نشط',
+    location: 'الموقع',
+    ticket_number: 'رقم البلاغ',
+    serial_number: 'الرقم التسلسلي',
+    model: 'الموديل',
+    warranty_expiry: 'تاريخ انتهاء الضمان',
+    purchase_date: 'تاريخ الشراء'
+  };
 
   useEffect(() => {
     fetchSchemas();
   }, []);
+
+  useEffect(() => {
+    if (selectedTable) {
+      fetchTableStructure(selectedTable);
+    }
+  }, [selectedTable]);
+
+  const fetchTableStructure = async (tableName: string) => {
+    // Fetch a single record to inspect keys
+    const { data, error } = await supabase.from(tableName).select('*').limit(1);
+    if (!error && data && data.length > 0) {
+      const keys = Object.keys(data[0]);
+      setAvailableColumns(keys);
+    } else {
+      // Fallback or empty table
+      setAvailableColumns([]);
+    }
+  };
+
+  const handleColumnSelect = (colKey: string, target: 'field' | 'column') => {
+    const suggestedLabel = COLUMN_TRANSLATIONS[colKey] || colKey.replace(/_/g, ' ');
+    
+    // Simple Type Inference
+    let suggestedType = 'text';
+    if (colKey.includes('date') || colKey.includes('_at')) suggestedType = 'date';
+    else if (colKey.includes('is_') || colKey.includes('has_')) suggestedType = 'boolean';
+    else if (colKey.includes('description') || colKey.includes('notes')) suggestedType = 'textarea';
+    else if (['status', 'priority', 'type', 'role'].includes(colKey)) suggestedType = 'select'; // Or badge for columns
+    else if (colKey.includes('id') && colKey !== 'id') suggestedType = 'text'; // Foreign keys usually text/uuid
+    else if (colKey === 'quantity' || colKey === 'price' || colKey === 'total') suggestedType = 'number';
+
+    if (target === 'field') {
+      setNewField({
+        ...newField,
+        key: colKey,
+        label: suggestedLabel,
+        type: suggestedType
+      });
+    } else {
+      setNewColumn({
+        ...newColumn,
+        key: colKey,
+        label: suggestedLabel,
+        type: suggestedType === 'select' ? 'badge' : suggestedType, // Columns use badges for status
+        variant: ['status', 'priority'].includes(colKey) ? (colKey as any) : 'default'
+      });
+    }
+  };
 
   const fetchSchemas = async () => {
     setLoading(true);
@@ -64,48 +146,6 @@ export default function SchemaEditorPage() {
     setCurrentSchema(JSON.parse(JSON.stringify(schema)));
     setEditingField(null);
     setActiveTab('editor');
-  };
-
-  const handlePredictAI = async (label: string, isColumn: boolean) => {
-    if (!label) {
-      alert('يرجى إدخال اسم الحقل (Label) أولاً ليتم تحليله.');
-      return;
-    }
-    setIsPredicting(true);
-    try {
-      const ai = new GoogleGenAI({ apiKey: import.meta.env.VITE_GEMINI_API_KEY || process.env.GEMINI_API_KEY });
-      const prompt = `
-      Analyze the following Arabic database field label: "${label}".
-      Predict the best English database column name (snake_case) and the best data type.
-      Allowed types for fields: text, number, textarea, date, select, boolean.
-      Allowed types for columns: text, number, date, boolean, badge.
-      Return ONLY a valid JSON object with keys "key" and "type".
-      Example: {"key": "phone_number", "type": "text"}
-      `;
-      
-      const response = await ai.models.generateContent({
-        model: "gemini-3-flash-preview",
-        contents: prompt,
-        config: {
-          responseMimeType: "application/json",
-        }
-      });
-
-      const result = JSON.parse(response.text || '{}');
-      
-      if (result.key && result.type) {
-        if (isColumn) {
-          setNewColumn(prev => ({ ...prev, key: result.key, type: result.type }));
-        } else {
-          setNewField(prev => ({ ...prev, key: result.key, type: result.type }));
-        }
-      }
-    } catch (error) {
-      console.error("AI Prediction failed:", error);
-      alert("فشل التوقع الذكي. يرجى المحاولة مرة أخرى.");
-    } finally {
-      setIsPredicting(false);
-    }
   };
 
   const handleAddField = () => {
@@ -175,6 +215,100 @@ export default function SchemaEditorPage() {
     }
   };
 
+  const [selectedFields, setSelectedFields] = useState<string[]>([]);
+  const [selectedColumns, setSelectedColumns] = useState<string[]>([]);
+  const [searchTerm, setSearchTerm] = useState('');
+
+  const filteredFields = currentSchema?.form_config?.fields?.filter((field: any) => 
+    field.label.toLowerCase().includes(searchTerm.toLowerCase()) || 
+    field.key.toLowerCase().includes(searchTerm.toLowerCase())
+  ) || [];
+
+  const filteredColumns = currentSchema?.list_config?.columns?.filter((col: any) => 
+    col.label.toLowerCase().includes(searchTerm.toLowerCase()) || 
+    col.key.toLowerCase().includes(searchTerm.toLowerCase())
+  ) || [];
+
+  const toggleFieldSelection = (key: string) => {
+    if (selectedFields.includes(key)) {
+      setSelectedFields(selectedFields.filter(k => k !== key));
+    } else {
+      setSelectedFields([...selectedFields, key]);
+    }
+  };
+
+  const toggleColumnSelection = (key: string) => {
+    if (selectedColumns.includes(key)) {
+      setSelectedColumns(selectedColumns.filter(k => k !== key));
+    } else {
+      setSelectedColumns([...selectedColumns, key]);
+    }
+  };
+
+  const handleBulkDeleteFields = () => {
+    if (!window.confirm(`هل أنت متأكد من حذف ${selectedFields.length} حقول؟`)) return;
+    
+    const updatedSchema = { ...currentSchema };
+    updatedSchema.form_config.fields = updatedSchema.form_config.fields.filter(
+      (f: any) => !selectedFields.includes(f.key)
+    );
+    setCurrentSchema(updatedSchema);
+    setSelectedFields([]);
+  };
+
+  const handleBulkDeleteColumns = () => {
+    if (!window.confirm(`هل أنت متأكد من حذف ${selectedColumns.length} أعمدة؟`)) return;
+
+    const updatedSchema = { ...currentSchema };
+    updatedSchema.list_config.columns = updatedSchema.list_config.columns.filter(
+      (c: any) => !selectedColumns.includes(c.key)
+    );
+    setCurrentSchema(updatedSchema);
+    setSelectedColumns([]);
+  };
+
+  const moveField = (index: number, direction: 'up' | 'down') => {
+    const updatedSchema = { ...currentSchema };
+    const fields = [...updatedSchema.form_config.fields];
+    
+    if (direction === 'up' && index > 0) {
+      [fields[index], fields[index - 1]] = [fields[index - 1], fields[index]];
+    } else if (direction === 'down' && index < fields.length - 1) {
+      [fields[index], fields[index + 1]] = [fields[index + 1], fields[index]];
+    }
+    
+    updatedSchema.form_config.fields = fields;
+    setCurrentSchema(updatedSchema);
+  };
+
+  const moveColumn = (index: number, direction: 'up' | 'down') => {
+    const updatedSchema = { ...currentSchema };
+    const columns = [...updatedSchema.list_config.columns];
+    
+    if (direction === 'up' && index > 0) {
+      [columns[index], columns[index - 1]] = [columns[index - 1], columns[index]];
+    } else if (direction === 'down' && index < columns.length - 1) {
+      [columns[index], columns[index + 1]] = [columns[index + 1], columns[index]];
+    }
+    
+    updatedSchema.list_config.columns = columns;
+    setCurrentSchema(updatedSchema);
+  };
+
+  const duplicateField = (field: any) => {
+    const newField = { ...field, key: `${field.key}_copy`, label: `${field.label} (نسخة)` };
+    const updatedSchema = { ...currentSchema };
+    updatedSchema.form_config.fields.push(newField);
+    setCurrentSchema(updatedSchema);
+  };
+
+  const duplicateColumn = (col: any) => {
+    const newCol = { ...col, key: `${col.key}_copy`, label: `${col.label} (نسخة)` };
+    const updatedSchema = { ...currentSchema };
+    updatedSchema.list_config.columns.push(newCol);
+    setCurrentSchema(updatedSchema);
+  };
+
   const handleSave = async () => {
     if (!selectedTable || !currentSchema) return;
     setSaving(true);
@@ -198,35 +332,73 @@ export default function SchemaEditorPage() {
   };
 
   // Preview Component
-  const FormPreview = () => (
-    <div className="p-8 bg-slate-900 rounded-xl border border-slate-800 max-w-2xl mx-auto mt-4">
-      <h3 className="text-xl font-bold text-white mb-6 pb-4 border-b border-slate-800">
-        {currentSchema?.form_config?.title || 'معاينة النموذج'}
-      </h3>
-      <div className="space-y-4">
-        {currentSchema?.form_config?.fields.map((field: any) => (
-          <div key={field.key}>
-            <label className="block text-sm font-medium text-slate-300 mb-1.5">
-              {field.label} {field.required && <span className="text-red-500">*</span>}
-            </label>
-            {field.type === 'textarea' ? (
-              <textarea className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2.5 text-white focus:ring-2 focus:ring-blue-500 outline-none h-24" disabled />
-            ) : field.type === 'select' ? (
-              <select className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2.5 text-white focus:ring-2 focus:ring-blue-500 outline-none" disabled>
-                <option>اختر...</option>
-                {field.options?.map((opt: string) => <option key={opt}>{opt}</option>)}
-              </select>
-            ) : (
-              <input type={field.type} className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2.5 text-white focus:ring-2 focus:ring-blue-500 outline-none" disabled />
-            )}
-          </div>
-        ))}
-        <button className="w-full bg-blue-600 text-white font-bold py-3 rounded-xl mt-4 opacity-50 cursor-not-allowed">
-          حفظ البيانات (معاينة)
-        </button>
+  const FormPreview = () => {
+    if (!currentSchema) return null;
+    
+    return (
+      <div className="max-w-2xl mx-auto bg-slate-900 rounded-2xl border border-slate-800 p-8 shadow-2xl relative mt-4">
+        <div className="absolute top-4 left-4">
+          <button 
+            onClick={() => setCurrentSchema({...currentSchema})} 
+            className="p-2 text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg transition-colors"
+            title="تحديث المعاينة"
+          >
+            <RefreshCw className="w-4 h-4" />
+          </button>
+        </div>
+        <div className="mb-8 text-center">
+          <h2 className="text-2xl font-bold text-white mb-2">{currentSchema.form_config.title}</h2>
+          <p className="text-slate-400">هذا نموذج لمعاينة الشكل النهائي للنموذج</p>
+        </div>
+        
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          {currentSchema.form_config.fields.map((field: any) => (
+            <div key={field.key} className={field.type === 'textarea' ? 'md:col-span-2' : ''}>
+              <label className="block text-sm font-medium text-slate-300 mb-2">
+                {field.label} {field.required && <span className="text-red-500">*</span>}
+              </label>
+              
+              {field.type === 'textarea' ? (
+                <textarea 
+                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-3 text-white focus:border-blue-500 focus:ring-1 focus:ring-blue-500 outline-none transition-all min-h-[100px]"
+                  placeholder={`أدخل ${field.label}...`}
+                />
+              ) : field.type === 'select' ? (
+                <select className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-3 text-white focus:border-blue-500 focus:ring-1 focus:ring-blue-500 outline-none transition-all appearance-none">
+                  <option value="">اختر {field.label}...</option>
+                  {field.options?.map((opt: string) => (
+                    <option key={opt} value={opt}>{opt}</option>
+                  ))}
+                </select>
+              ) : field.type === 'boolean' ? (
+                <div className="flex items-center gap-3 bg-slate-950 border border-slate-800 rounded-xl px-4 py-3">
+                  <div className="w-10 h-5 bg-slate-800 rounded-full relative cursor-pointer">
+                    <div className="w-3 h-3 bg-slate-400 rounded-full absolute top-1 left-1 transition-all"></div>
+                  </div>
+                  <span className="text-sm text-slate-400">تفعيل {field.label}</span>
+                </div>
+              ) : (
+                <input 
+                  type={field.type} 
+                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-3 text-white focus:border-blue-500 focus:ring-1 focus:ring-blue-500 outline-none transition-all"
+                  placeholder={`أدخل ${field.label}...`}
+                />
+              )}
+            </div>
+          ))}
+        </div>
+
+        <div className="mt-8 pt-6 border-t border-slate-800 flex justify-end gap-3">
+          <button className="px-6 py-2.5 rounded-xl text-slate-300 hover:text-white hover:bg-slate-800 transition-colors font-medium">
+            إلغاء
+          </button>
+          <button className="px-6 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold shadow-lg shadow-blue-900/20 transition-all">
+            حفظ البيانات
+          </button>
+        </div>
       </div>
-    </div>
-  );
+    );
+  };
 
   return (
     <div className="space-y-6 animate-in fade-in duration-500 h-[calc(100vh-100px)] flex flex-col">
@@ -289,7 +461,7 @@ export default function SchemaEditorPage() {
               {/* Tabs */}
               <div className="flex border-b border-slate-800 bg-slate-950">
                 <button
-                  onClick={() => setActiveTab('editor')}
+                  onClick={() => { setActiveTab('editor'); setSearchTerm(''); }}
                   className={`flex-1 py-3 text-sm font-bold flex items-center justify-center gap-2 transition-colors ${
                     activeTab === 'editor' ? 'text-blue-500 border-b-2 border-blue-500 bg-slate-900' : 'text-slate-400 hover:text-white hover:bg-slate-900'
                   }`}
@@ -298,7 +470,7 @@ export default function SchemaEditorPage() {
                   محرر الحقول
                 </button>
                 <button
-                  onClick={() => setActiveTab('list')}
+                  onClick={() => { setActiveTab('list'); setSearchTerm(''); }}
                   className={`flex-1 py-3 text-sm font-bold flex items-center justify-center gap-2 transition-colors ${
                     activeTab === 'list' ? 'text-blue-500 border-b-2 border-blue-500 bg-slate-900' : 'text-slate-400 hover:text-white hover:bg-slate-900'
                   }`}
@@ -307,7 +479,7 @@ export default function SchemaEditorPage() {
                   محرر الجداول
                 </button>
                 <button
-                  onClick={() => setActiveTab('preview')}
+                  onClick={() => { setActiveTab('preview'); setSearchTerm(''); }}
                   className={`flex-1 py-3 text-sm font-bold flex items-center justify-center gap-2 transition-colors ${
                     activeTab === 'preview' ? 'text-blue-500 border-b-2 border-blue-500 bg-slate-900' : 'text-slate-400 hover:text-white hover:bg-slate-900'
                   }`}
@@ -317,6 +489,30 @@ export default function SchemaEditorPage() {
                 </button>
               </div>
 
+              {/* Search Bar */}
+              {activeTab !== 'preview' && (
+                <div className="p-4 bg-slate-900 border-b border-slate-800">
+                  <div className="relative">
+                    <Search className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500" />
+                    <input 
+                      type="text" 
+                      placeholder="بحث عن حقل أو عمود..." 
+                      value={searchTerm}
+                      onChange={(e) => setSearchTerm(e.target.value)}
+                      className="w-full bg-slate-950 border border-slate-800 rounded-xl pr-10 pl-4 py-2.5 text-sm text-white focus:border-blue-500 outline-none transition-all"
+                    />
+                    {searchTerm && (
+                      <button 
+                        onClick={() => setSearchTerm('')}
+                        className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 hover:text-white"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+
               {activeTab === 'preview' ? (
                 <div className="flex-1 overflow-y-auto p-6 custom-scrollbar bg-slate-950/50">
                   <FormPreview />
@@ -324,21 +520,59 @@ export default function SchemaEditorPage() {
               ) : activeTab === 'list' ? (
                 <>
                   <div className="flex-1 overflow-y-auto p-6 custom-scrollbar space-y-4">
-                    {(currentSchema.list_config?.columns || []).map((col: any, index: number) => (
+                    {/* Bulk Actions Bar */}
+                    {selectedColumns.length > 0 && (
+                      <div className="sticky top-0 z-10 bg-slate-800 border border-slate-700 rounded-xl p-3 flex items-center justify-between shadow-lg mb-4 animate-in slide-in-from-top-2">
+                        <span className="text-white font-bold text-sm mr-2">تم تحديد {selectedColumns.length} عناصر</span>
+                        <div className="flex gap-2">
+                          <button 
+                            onClick={() => setSelectedColumns([])}
+                            className="px-3 py-1.5 text-xs text-slate-300 hover:text-white hover:bg-slate-700 rounded-lg transition-colors"
+                          >
+                            إلغاء التحديد
+                          </button>
+                          <button 
+                            onClick={handleBulkDeleteColumns}
+                            className="px-3 py-1.5 text-xs bg-red-600 hover:bg-red-700 text-white rounded-lg transition-colors flex items-center gap-2"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                            حذف المحدد
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {filteredColumns.map((col: any, index: number) => (
                       <div 
                         key={col.key} 
-                        className={`p-4 rounded-xl border transition-all group ${
+                        className={`p-4 rounded-xl border transition-all group relative ${
+                          selectedColumns.includes(col.key) ? 'bg-blue-900/10 border-blue-500/30' :
                           editingField === col.key 
                             ? 'bg-slate-800 border-blue-500/50 ring-1 ring-blue-500/20' 
                             : 'bg-slate-950/50 border-slate-800 hover:border-slate-700'
                         }`}
                       >
-                        <div className="flex items-start justify-between gap-4">
+                        {/* Selection Checkbox */}
+                        <div className="absolute top-4 left-4 z-10">
+                          <input 
+                            type="checkbox"
+                            checked={selectedColumns.includes(col.key)}
+                            onChange={() => toggleColumnSelection(col.key)}
+                            className="w-4 h-4 rounded border-slate-600 bg-slate-800 text-blue-600 focus:ring-blue-500 cursor-pointer"
+                          />
+                        </div>
+
+                        <div className="flex items-start justify-between gap-4 pl-8">
                           <div className="flex-1 grid grid-cols-1 md:grid-cols-2 gap-4">
                             {editingField === col.key ? (
                               <>
                                 <div>
-                                  <label className="text-xs text-slate-500 mb-1 block">اسم العمود (Label)</label>
+                                  <label className="text-xs text-slate-500 mb-1 flex items-center gap-1">
+                                    اسم العمود (Label)
+                                    <span title="الاسم الذي سيظهر للمستخدم في رأس الجدول" className="cursor-help">
+                                      <HelpCircle className="w-3 h-3 text-slate-600" />
+                                    </span>
+                                  </label>
                                   <input 
                                     type="text" 
                                     value={col.label} 
@@ -347,7 +581,12 @@ export default function SchemaEditorPage() {
                                   />
                                 </div>
                                 <div>
-                                  <label className="text-xs text-slate-500 mb-1 block">النوع (Type)</label>
+                                  <label className="text-xs text-slate-500 mb-1 flex items-center gap-1">
+                                    النوع (Type)
+                                    <span title="يحدد كيفية عرض البيانات (نص، رقم، تاريخ، شارة حالة)" className="cursor-help">
+                                      <HelpCircle className="w-3 h-3 text-slate-600" />
+                                    </span>
+                                  </label>
                                   <select 
                                     value={col.type} 
                                     onChange={(e) => handleUpdateColumn(col.key, { type: e.target.value })}
@@ -411,6 +650,13 @@ export default function SchemaEditorPage() {
                               </button>
                             )}
                             <button 
+                              onClick={() => duplicateColumn(col)}
+                              className="p-2 text-slate-400 hover:text-blue-400 hover:bg-blue-900/20 rounded-lg transition-colors"
+                              title="نسخ"
+                            >
+                              <Copy className="w-4 h-4" />
+                            </button>
+                            <button 
                               onClick={() => handleRemoveColumn(col.key)}
                               className="p-2 text-slate-400 hover:text-red-400 hover:bg-red-900/20 rounded-lg transition-colors"
                               title="حذف"
@@ -431,14 +677,33 @@ export default function SchemaEditorPage() {
                         إضافة عمود جديد
                       </h3>
                       <button 
-                        onClick={() => handlePredictAI(newColumn.label, true)}
-                        disabled={isPredicting || !newColumn.label}
-                        className="text-xs bg-indigo-600/20 text-indigo-400 hover:bg-indigo-600 hover:text-white px-3 py-1.5 rounded-lg transition-colors disabled:opacity-50 flex items-center gap-1.5 border border-indigo-500/30"
+                        onClick={() => setShowTechnicalDetails(!showTechnicalDetails)}
+                        className="text-xs text-slate-500 hover:text-blue-400 underline"
                       >
-                        {isPredicting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
-                        توقع المفتاح والنوع بالذكاء الاصطناعي
+                        {showTechnicalDetails ? 'إخفاء التفاصيل التقنية' : 'عرض التفاصيل التقنية'}
                       </button>
                     </div>
+                    
+                    {/* Smart Discovery Section */}
+                    {availableColumns.length > 0 && (
+                      <div className="mb-4">
+                        <label className="text-xs text-slate-500 mb-2 block">اختر من حقول قاعدة البيانات المتاحة:</label>
+                        <div className="flex flex-wrap gap-2">
+                          {availableColumns
+                            .filter(col => !currentSchema.list_config?.columns?.some((c: any) => c.key === col))
+                            .map(col => (
+                            <button
+                              key={col}
+                              onClick={() => handleColumnSelect(col, 'column')}
+                              className="px-3 py-1.5 bg-slate-900 hover:bg-blue-900/30 border border-slate-800 hover:border-blue-500/50 rounded-lg text-xs font-mono text-slate-300 transition-all"
+                            >
+                              {col}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
                     <div className="grid grid-cols-1 md:grid-cols-4 gap-4 items-end">
                       <div>
                         <label className="text-xs text-slate-500 mb-1 block">اسم العمود (Label)</label>
@@ -450,16 +715,20 @@ export default function SchemaEditorPage() {
                           className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2.5 text-sm text-white focus:border-blue-500 outline-none placeholder:text-slate-600"
                         />
                       </div>
-                      <div>
-                        <label className="text-xs text-slate-500 mb-1 block">مفتاح العمود (Key)</label>
-                        <input 
-                          type="text" 
-                          placeholder="e.g., status"
-                          value={newColumn.key}
-                          onChange={(e) => setNewColumn({ ...newColumn, key: e.target.value })}
-                          className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2.5 text-sm text-white focus:border-blue-500 outline-none placeholder:text-slate-600 font-mono"
-                        />
-                      </div>
+                      
+                      {showTechnicalDetails && (
+                        <div>
+                          <label className="text-xs text-slate-500 mb-1 block">مفتاح العمود (Key)</label>
+                          <input 
+                            type="text" 
+                            placeholder="e.g., status"
+                            value={newColumn.key}
+                            onChange={(e) => setNewColumn({ ...newColumn, key: e.target.value })}
+                            className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2.5 text-sm text-white focus:border-blue-500 outline-none placeholder:text-slate-600 font-mono"
+                          />
+                        </div>
+                      )}
+
                       <div>
                         <label className="text-xs text-slate-500 mb-1 block">النوع</label>
                         <select 
@@ -488,21 +757,59 @@ export default function SchemaEditorPage() {
                 <>
                   {/* Fields List */}
                   <div className="flex-1 overflow-y-auto p-6 custom-scrollbar space-y-4">
-                    {currentSchema.form_config.fields.map((field: any, index: number) => (
+                    {/* Bulk Actions Bar */}
+                    {selectedFields.length > 0 && (
+                      <div className="sticky top-0 z-10 bg-slate-800 border border-slate-700 rounded-xl p-3 flex items-center justify-between shadow-lg mb-4 animate-in slide-in-from-top-2">
+                        <span className="text-white font-bold text-sm mr-2">تم تحديد {selectedFields.length} عناصر</span>
+                        <div className="flex gap-2">
+                          <button 
+                            onClick={() => setSelectedFields([])}
+                            className="px-3 py-1.5 text-xs text-slate-300 hover:text-white hover:bg-slate-700 rounded-lg transition-colors"
+                          >
+                            إلغاء التحديد
+                          </button>
+                          <button 
+                            onClick={handleBulkDeleteFields}
+                            className="px-3 py-1.5 text-xs bg-red-600 hover:bg-red-700 text-white rounded-lg transition-colors flex items-center gap-2"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                            حذف المحدد
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {filteredFields.map((field: any, index: number) => (
                       <div 
                         key={field.key} 
-                        className={`p-4 rounded-xl border transition-all group ${
+                        className={`p-4 rounded-xl border transition-all group relative ${
+                          selectedFields.includes(field.key) ? 'bg-blue-900/10 border-blue-500/30' :
                           editingField === field.key 
                             ? 'bg-slate-800 border-blue-500/50 ring-1 ring-blue-500/20' 
                             : 'bg-slate-950/50 border-slate-800 hover:border-slate-700'
                         }`}
                       >
-                        <div className="flex items-start justify-between gap-4">
+                        {/* Selection Checkbox */}
+                        <div className="absolute top-4 left-4 z-10">
+                          <input 
+                            type="checkbox"
+                            checked={selectedFields.includes(field.key)}
+                            onChange={() => toggleFieldSelection(field.key)}
+                            className="w-4 h-4 rounded border-slate-600 bg-slate-800 text-blue-600 focus:ring-blue-500 cursor-pointer"
+                          />
+                        </div>
+
+                        <div className="flex items-start justify-between gap-4 pl-8">
                           <div className="flex-1 grid grid-cols-1 md:grid-cols-2 gap-4">
                             {editingField === field.key ? (
                               <>
                                 <div>
-                                  <label className="text-xs text-slate-500 mb-1 block">اسم الحقل (Label)</label>
+                                  <label className="text-xs text-slate-500 mb-1 flex items-center gap-1">
+                                    اسم الحقل (Label)
+                                    <span title="الاسم الذي سيظهر للمستخدم فوق حقل الإدخال" className="cursor-help">
+                                      <HelpCircle className="w-3 h-3 text-slate-600" />
+                                    </span>
+                                  </label>
                                   <input 
                                     type="text" 
                                     value={field.label} 
@@ -511,7 +818,12 @@ export default function SchemaEditorPage() {
                                   />
                                 </div>
                                 <div>
-                                  <label className="text-xs text-slate-500 mb-1 block">النوع (Type)</label>
+                                  <label className="text-xs text-slate-500 mb-1 flex items-center gap-1">
+                                    النوع (Type)
+                                    <span title="يحدد نوع الإدخال (نص، رقم، قائمة منسدلة، إلخ)" className="cursor-help">
+                                      <HelpCircle className="w-3 h-3 text-slate-600" />
+                                    </span>
+                                  </label>
                                   <select 
                                     value={field.type} 
                                     onChange={(e) => handleUpdateField(field.key, { type: e.target.value })}
@@ -549,6 +861,22 @@ export default function SchemaEditorPage() {
                               </>
                             ) : (
                               <div className="flex items-center gap-4">
+                                <div className="flex flex-col gap-1">
+                                  <button 
+                                    onClick={() => moveField(index, 'up')}
+                                    disabled={index === 0}
+                                    className="p-1 text-slate-500 hover:text-white hover:bg-slate-800 rounded disabled:opacity-30 disabled:cursor-not-allowed"
+                                  >
+                                    <ArrowUp className="w-3 h-3" />
+                                  </button>
+                                  <button 
+                                    onClick={() => moveField(index, 'down')}
+                                    disabled={index === (currentSchema.form_config?.fields?.length || 0) - 1}
+                                    className="p-1 text-slate-500 hover:text-white hover:bg-slate-800 rounded disabled:opacity-30 disabled:cursor-not-allowed"
+                                  >
+                                    <ArrowDown className="w-3 h-3" />
+                                  </button>
+                                </div>
                                 <div className="w-10 h-10 rounded-lg bg-slate-900 flex items-center justify-center text-slate-500 font-mono text-xs border border-slate-800">
                                   {index + 1}
                                 </div>
@@ -583,6 +911,13 @@ export default function SchemaEditorPage() {
                               </button>
                             )}
                             <button 
+                              onClick={() => duplicateField(field)}
+                              className="p-2 text-slate-400 hover:text-blue-400 hover:bg-blue-900/20 rounded-lg transition-colors"
+                              title="نسخ"
+                            >
+                              <Copy className="w-4 h-4" />
+                            </button>
+                            <button 
                               onClick={() => handleRemoveField(field.key)}
                               className="p-2 text-slate-400 hover:text-red-400 hover:bg-red-900/20 rounded-lg transition-colors"
                               title="حذف"
@@ -597,21 +932,41 @@ export default function SchemaEditorPage() {
 
                   {/* Add New Field Form */}
                   <div className="p-6 bg-slate-950 border-t border-slate-800">
-                    <h3 className="text-sm font-bold text-white mb-4 flex items-center gap-2">
-                      <Plus className="w-4 h-4 text-blue-500" />
-                      إضافة حقل جديد
-                    </h3>
-                    <div className="grid grid-cols-1 md:grid-cols-4 gap-4 items-end">
-                      <div>
-                        <label className="text-xs text-slate-500 mb-1 block">مفتاح الحقل (Key)</label>
-                        <input 
-                          type="text" 
-                          placeholder="e.g., phone_number"
-                          value={newField.key}
-                          onChange={(e) => setNewField({ ...newField, key: e.target.value })}
-                          className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2.5 text-sm text-white focus:border-blue-500 outline-none placeholder:text-slate-600 font-mono"
-                        />
+
+                    <div className="flex items-center justify-between mb-4">
+                        <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                          <Plus className="w-4 h-4 text-blue-500" />
+                          إضافة حقل جديد
+                        </h3>
+                        <button 
+                          onClick={() => setShowTechnicalDetails(!showTechnicalDetails)}
+                          className="text-xs text-slate-500 hover:text-blue-400 underline"
+                        >
+                          {showTechnicalDetails ? 'إخفاء التفاصيل التقنية' : 'عرض التفاصيل التقنية'}
+                        </button>
                       </div>
+
+                    {/* Smart Discovery Section */}
+                    {availableColumns.length > 0 && (
+                      <div className="mb-4">
+                        <label className="text-xs text-slate-500 mb-2 block">اختر من حقول قاعدة البيانات المتاحة:</label>
+                        <div className="flex flex-wrap gap-2">
+                          {availableColumns
+                            .filter(col => !currentSchema.form_config?.fields?.some((f: any) => f.key === col))
+                            .map(col => (
+                            <button
+                              key={col}
+                              onClick={() => handleColumnSelect(col, 'field')}
+                              className="px-3 py-1.5 bg-slate-900 hover:bg-blue-900/30 border border-slate-800 hover:border-blue-500/50 rounded-lg text-xs font-mono text-slate-300 transition-all"
+                            >
+                              {col}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-1 md:grid-cols-4 gap-4 items-end">
                       <div>
                         <label className="text-xs text-slate-500 mb-1 block">اسم الحقل (Label)</label>
                         <input 
@@ -622,6 +977,20 @@ export default function SchemaEditorPage() {
                           className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2.5 text-sm text-white focus:border-blue-500 outline-none placeholder:text-slate-600"
                         />
                       </div>
+                      
+                      {showTechnicalDetails && (
+                        <div>
+                          <label className="text-xs text-slate-500 mb-1 block">مفتاح الحقل (Key)</label>
+                          <input 
+                            type="text" 
+                            placeholder="e.g., phone_number"
+                            value={newField.key}
+                            onChange={(e) => setNewField({ ...newField, key: e.target.value })}
+                            className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2.5 text-sm text-white focus:border-blue-500 outline-none placeholder:text-slate-600 font-mono"
+                          />
+                        </div>
+                      )}
+
                       <div>
                         <label className="text-xs text-slate-500 mb-1 block">النوع</label>
                         <select 

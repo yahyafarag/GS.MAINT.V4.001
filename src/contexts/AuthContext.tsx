@@ -6,7 +6,7 @@ interface AuthContextType {
   user: any | null;
   profile: UserProfile | null;
   loading: boolean;
-  signIn: (id: string, password: string) => Promise<void>;
+  signIn: (code: string) => Promise<void>;
   signOut: () => Promise<void>;
 }
 
@@ -20,43 +20,31 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    // Check active session
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      setUser(session?.user ?? null);
-      if (session?.user) fetchProfile(session.user.id);
-      else setLoading(false);
-    });
-
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
-      setUser(session?.user ?? null);
-      if (session?.user) fetchProfile(session.user.id);
-      else {
-        setProfile(null);
-        setLoading(false);
-      }
-    });
-
-    return () => subscription.unsubscribe();
+    // Check for a locally saved session (Employee Code)
+    const savedCode = localStorage.getItem('active_employee_code');
+    if (savedCode) {
+      fetchProfileByCode(savedCode);
+    } else {
+      setLoading(false);
+    }
   }, []);
 
-  const fetchProfile = async (userId: string) => {
+  const fetchProfileByCode = async (code: string) => {
     try {
       const { data, error } = await supabase
         .from('profiles')
         .select('*')
-        .eq('id', userId)
+        .eq('employee_code', code)
         .single();
       
-      if (error) {
-        console.warn('Profile fetch error:', error);
-        // Fallback profile for development if table is empty
-        setProfile({
-            id: userId,
-            full_name: 'مدير النظام',
-            role: 'admin'
-        });
+      if (error || !data) {
+        console.warn('Profile fetch by code error:', error);
+        localStorage.removeItem('active_employee_code');
+        setProfile(null);
       } else {
         setProfile(data);
+        // Set a dummy user object to satisfy components checking for "user"
+        setUser({ id: data.id, email: `${code}@fsc.local` });
       }
     } catch (err) {
       console.error(err);
@@ -65,15 +53,36 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const signIn = async (email: string, password: string) => {
-    // For now, we use email/password as per Supabase standard, 
-    // but the UI will present it as "Employee ID"
-    const { error } = await supabase.auth.signInWithPassword({ email, password });
-    if (error) throw error;
+  const signIn = async (code: string) => {
+    setLoading(true);
+    try {
+      // 1. Verify employee code exists in profiles
+      const { data: profileData, error: profileError } = await supabase
+        .from('profiles')
+        .select('*')
+        .eq('employee_code', code)
+        .single();
+
+      if (profileError || !profileData) {
+        throw new Error('كود الموظف غير مسجل في النظام');
+      }
+
+      // 2. Save the active code to localStorage (Local Session)
+      localStorage.setItem('active_employee_code', code);
+      setProfile(profileData);
+      setUser({ id: profileData.id, email: `${code}@fsc.local` });
+      
+    } catch (error: any) {
+      throw error;
+    } finally {
+      setLoading(false);
+    }
   };
 
   const signOut = async () => {
-    await supabase.auth.signOut();
+    localStorage.removeItem('active_employee_code');
+    setProfile(null);
+    setUser(null);
   };
 
   return (

@@ -33,15 +33,19 @@ CREATE TABLE inventory (
 -- 4. Tickets Table (The Core)
 CREATE TABLE tickets (
   id UUID DEFAULT uuid_generate_v4() PRIMARY KEY,
-  branch_id UUID REFERENCES branches(id) NOT NULL,
-  asset_name TEXT NOT NULL, -- Simplified for now, could be a separate table
+  ticket_number SERIAL,
+  title TEXT NOT NULL,
   description TEXT NOT NULL,
-  priority TEXT CHECK (priority IN ('low', 'medium', 'high', 'critical')) DEFAULT 'medium',
   status TEXT CHECK (status IN ('open', 'assigned', 'in_progress', 'resolved', 'closed')) DEFAULT 'open',
+  priority TEXT CHECK (priority IN ('low', 'medium', 'high', 'critical')) DEFAULT 'medium',
+  
+  branch_id UUID REFERENCES branches(id) NOT NULL,
+  asset_id UUID REFERENCES maintenance_assets(id),
+  category_id UUID REFERENCES fault_categories(id),
   
   -- Roles
   created_by UUID REFERENCES profiles(id), -- The Manager
-  technician_id UUID REFERENCES profiles(id), -- The Technician
+  assigned_to UUID REFERENCES profiles(id), -- The Technician
   
   -- Geo-Tracking Columns
   reported_lat DOUBLE PRECISION, -- Manager location at creation
@@ -56,11 +60,12 @@ CREATE TABLE tickets (
   resolved_at TIMESTAMP WITH TIME ZONE,
   
   -- Evaluation
-  rating_score INTEGER CHECK (rating_score BETWEEN 1 AND 5),
+  rating INTEGER CHECK (rating BETWEEN 1 AND 5),
   rating_comment TEXT,
   
   created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
-  updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+  updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+  closed_at TIMESTAMP WITH TIME ZONE
 );
 
 -- 5. Inventory Transactions (Consumption)
@@ -104,8 +109,8 @@ INSERT INTO ui_schemas (table_name, list_config, form_config) VALUES (
   '{
     "title": "بلاغات الصيانة",
     "columns": [
-      {"key": "id", "label": "رقم البلاغ", "type": "text", "hidden": true},
-      {"key": "asset_name", "label": "الأصل / المعدة", "type": "text"},
+      {"key": "ticket_number", "label": "رقم البلاغ", "type": "text"},
+      {"key": "title", "label": "العنوان", "type": "text"},
       {"key": "priority", "label": "الأولوية", "type": "badge", "variant": "priority"},
       {"key": "status", "label": "الحالة", "type": "badge", "variant": "status"},
       {"key": "created_at", "label": "تاريخ البلاغ", "type": "date"}
@@ -113,9 +118,14 @@ INSERT INTO ui_schemas (table_name, list_config, form_config) VALUES (
   }'::jsonb,
   '{
     "fields": [
-      {"key": "asset_name", "label": "اسم المعدة", "type": "text", "required": true},
-      {"key": "description", "label": "وصف العطل", "type": "textarea", "required": true},
-      {"key": "priority", "label": "الأولوية", "type": "select", "options": ["low", "medium", "high", "critical"], "required": true}
+      {"key": "title", "label": "عنوان البلاغ", "type": "text", "required": true},
+      {"key": "branch_id", "label": "الفرع", "type": "select", "dataSource": "branches", "required": true},
+      {"key": "asset_id", "label": "الأصل المعطل", "type": "select", "dataSource": "maintenance_assets", "required": true},
+      {"key": "category_id", "label": "نوع العطل", "type": "select", "dataSource": "fault_categories", "required": true},
+      {"key": "priority", "label": "الأولوية", "type": "select", "options": ["low", "medium", "high", "critical"], "required": true},
+      {"key": "description", "label": "وصف العطل", "type": "textarea", "required": true}
     ]
   }'::jsonb
-);
+) ON CONFLICT (table_name) DO UPDATE SET 
+    form_config = EXCLUDED.form_config,
+    list_config = EXCLUDED.list_config;

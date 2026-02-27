@@ -5,10 +5,11 @@ import { useAuth } from '../contexts/AuthContext';
 import { useGeoLocation } from '../hooks/useGeoLocation';
 import { 
   Loader2, MapPin, Clock, CheckCircle2, AlertTriangle, 
-  ArrowRight, Play, CheckSquare, Star 
+  ArrowRight, Play, CheckSquare, Star, Package, Plus, Trash2 
 } from 'lucide-react';
 import { format } from 'date-fns';
 import { ar } from 'date-fns/locale';
+import { toast } from 'sonner';
 
 export default function TicketDetailsPage() {
   const { id } = useParams();
@@ -20,11 +21,99 @@ export default function TicketDetailsPage() {
   const [loading, setLoading] = useState(true);
   const [processing, setProcessing] = useState(false);
   const [rating, setRating] = useState(5);
+  const [parts, setParts] = useState<any[]>([]);
+  const [inventory, setInventory] = useState<any[]>([]);
+  const [selectedItem, setSelectedItem] = useState('');
+  const [itemQuantity, setItemQuantity] = useState(1);
 
   useEffect(() => {
     fetchTicketDetails();
+    fetchParts();
+    fetchInventory();
     getLocation(); // Pre-fetch location for actions
+
+    const channel = supabase
+      .channel(`ticket-details-${id}`)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'tickets', filter: `id=eq.${id}` },
+        () => {
+           fetchTicketDetails();
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'inventory_transactions', filter: `ticket_id=eq.${id}` },
+        () => {
+           fetchParts();
+        }
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
   }, [id]);
+
+  const fetchInventory = async () => {
+    const { data } = await supabase.from('inventory').select('*').gt('quantity', 0);
+    if (data) setInventory(data);
+  };
+
+  const fetchParts = async () => {
+    const { data } = await supabase
+      .from('inventory_transactions')
+      .select('*, inventory(item_name, price)')
+      .eq('ticket_id', id);
+    if (data) setParts(data);
+  };
+
+  const handleAddPart = async () => {
+    if (!selectedItem || itemQuantity < 1) return;
+    setProcessing(true);
+    try {
+      const { data, error } = await supabase.rpc('process_inventory_transaction', {
+        p_ticket_id: id,
+        p_item_id: selectedItem,
+        p_quantity: itemQuantity,
+        p_technician_id: profile.id
+      });
+
+      if (error) throw error;
+      if (!data.success) throw new Error(data.error);
+
+      setSelectedItem('');
+      setItemQuantity(1);
+      fetchParts();
+      fetchInventory();
+      toast.success('تم إضافة القطعة بنجاح');
+    } catch (err: any) {
+      toast.error('خطأ في إضافة القطعة: ' + err.message);
+    } finally {
+      setProcessing(false);
+    }
+  };
+
+  const handleDeletePart = async (part: any) => {
+    if (!window.confirm('هل أنت متأكد من حذف هذه القطعة؟')) return;
+    setProcessing(true);
+    try {
+      const { data, error } = await supabase.rpc('reverse_inventory_transaction', {
+        p_transaction_id: part.id
+      });
+
+      if (error) throw error;
+      if (!data.success) throw new Error(data.error);
+
+      fetchParts();
+      fetchInventory();
+      toast.success('تم إرجاع القطعة للمخزون');
+    } catch (err: any) {
+      toast.error('خطأ في الحذف: ' + err.message);
+    } finally {
+      setProcessing(false);
+    }
+  };
 
   const fetchTicketDetails = async () => {
     try {
@@ -43,7 +132,7 @@ export default function TicketDetailsPage() {
       setTicket(data);
     } catch (err) {
       console.error(err);
-      alert('تعذر تحميل تفاصيل البلاغ');
+      toast.error('تعذر تحميل تفاصيل البلاغ');
       navigate('/tickets');
     } finally {
       setLoading(false);
@@ -51,25 +140,27 @@ export default function TicketDetailsPage() {
   };
 
   const handleStatusChange = async (newStatus: string) => {
-    if (!latitude || !longitude) {
-      alert('يرجى تفعيل الموقع الجغرافي أولاً');
-      getLocation();
-      return;
+    // Geo-Tagging Logic with Fallback
+    const locationData = (latitude && longitude) 
+      ? { lat: latitude, lng: longitude } 
+      : { lat: null, lng: null };
+
+    if (!locationData.lat) {
+      toast.warning('تعذر تحديد الموقع، سيتم تسجيل العملية بدون إحداثيات.');
     }
 
     setProcessing(true);
     try {
       const updates: any = { status: newStatus };
       
-      // Geo-Tagging Logic
       if (newStatus === 'in_progress') {
         updates.started_at = new Date().toISOString();
-        updates.started_lat = latitude;
-        updates.started_lng = longitude;
+        updates.started_lat = locationData.lat;
+        updates.started_lng = locationData.lng;
       } else if (newStatus === 'resolved') {
         updates.resolved_at = new Date().toISOString();
-        updates.resolved_lat = latitude;
-        updates.resolved_lng = longitude;
+        updates.resolved_lat = locationData.lat;
+        updates.resolved_lng = locationData.lng;
       } else if (newStatus === 'closed') {
         updates.closed_at = new Date().toISOString();
         updates.rating = rating;
@@ -81,9 +172,14 @@ export default function TicketDetailsPage() {
         .eq('id', id);
 
       if (error) throw error;
+      
+      // Optimistic Update
+      setTicket((prev: any) => ({ ...prev, status: newStatus, ...updates }));
+      toast.success('تم تحديث حالة البلاغ بنجاح');
+      
       await fetchTicketDetails();
     } catch (err: any) {
-      alert('حدث خطأ: ' + err.message);
+      toast.error('حدث خطأ: ' + err.message);
     } finally {
       setProcessing(false);
     }
@@ -130,6 +226,149 @@ export default function TicketDetailsPage() {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Main Info */}
         <div className="lg:col-span-2 space-y-6">
+          {/* Timeline */}
+          <div className="bg-slate-900 p-6 rounded-2xl shadow-sm border border-slate-800">
+            <h3 className="font-bold text-lg mb-6 text-white flex items-center gap-2">
+              <Clock className="w-5 h-5 text-blue-500" />
+              الجدول الزمني للبلاغ
+            </h3>
+            <div className="relative pr-8 space-y-8 before:absolute before:right-[15px] before:top-2 before:bottom-2 before:w-0.5 before:bg-slate-800">
+              <div className="relative">
+                <div className="absolute -right-[23px] top-1 w-4 h-4 rounded-full bg-blue-600 border-4 border-slate-900 z-10"></div>
+                <div>
+                  <p className="text-sm font-bold text-white">تم فتح البلاغ</p>
+                  <p className="text-xs text-slate-500 mt-1">{format(new Date(ticket.created_at), 'dd MMM yyyy - hh:mm a', { locale: ar })}</p>
+                </div>
+              </div>
+
+              {ticket.started_at && (
+                <div className="relative">
+                  <div className="absolute -right-[23px] top-1 w-4 h-4 rounded-full bg-amber-500 border-4 border-slate-900 z-10"></div>
+                  <div>
+                    <p className="text-sm font-bold text-white">بدء العمل الميداني</p>
+                    <p className="text-xs text-slate-500 mt-1">{format(new Date(ticket.started_at), 'dd MMM yyyy - hh:mm a', { locale: ar })}</p>
+                    {ticket.started_lat && (
+                      <p className="text-[10px] text-emerald-500 mt-1 flex items-center gap-1">
+                        <MapPin className="w-3 h-3" /> تم التحقق من الموقع
+                      </p>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {ticket.resolved_at && (
+                <div className="relative">
+                  <div className="absolute -right-[23px] top-1 w-4 h-4 rounded-full bg-emerald-500 border-4 border-slate-900 z-10"></div>
+                  <div>
+                    <p className="text-sm font-bold text-white">إتمام الإصلاح</p>
+                    <p className="text-xs text-slate-500 mt-1">{format(new Date(ticket.resolved_at), 'dd MMM yyyy - hh:mm a', { locale: ar })}</p>
+                    {ticket.resolved_lat && (
+                      <p className="text-[10px] text-emerald-500 mt-1 flex items-center gap-1">
+                        <MapPin className="w-3 h-3" /> تم التحقق من الموقع عند الانتهاء
+                      </p>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {ticket.closed_at && (
+                <div className="relative">
+                  <div className="absolute -right-[23px] top-1 w-4 h-4 rounded-full bg-slate-500 border-4 border-slate-900 z-10"></div>
+                  <div>
+                    <p className="text-sm font-bold text-white">إغلاق البلاغ نهائياً</p>
+                    <p className="text-xs text-slate-500 mt-1">{format(new Date(ticket.closed_at), 'dd MMM yyyy - hh:mm a', { locale: ar })}</p>
+                    <div className="flex gap-0.5 mt-1">
+                      {[...Array(ticket.rating || 5)].map((_, i) => (
+                        <Star key={i} className="w-3 h-3 fill-amber-400 text-amber-400" />
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div className="bg-slate-900 p-6 rounded-2xl shadow-sm border border-slate-800">
+            <h3 className="font-bold text-lg mb-4 text-white border-b border-slate-800 pb-2 flex items-center gap-2">
+              <Package className="w-5 h-5 text-emerald-500" />
+              قطع الغيار المستخدمة
+            </h3>
+            
+            {ticket.status !== 'closed' && (
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mb-6 bg-slate-800/50 p-4 rounded-xl border border-slate-700">
+                <div className="md:col-span-1">
+                  <label className="text-[10px] text-slate-500 font-bold uppercase block mb-1">الصنف</label>
+                  <select 
+                    value={selectedItem}
+                    onChange={(e) => setSelectedItem(e.target.value)}
+                    className="w-full bg-slate-950 border border-slate-700 text-white rounded-lg p-2 text-sm focus:outline-none focus:border-blue-500"
+                  >
+                    <option value="">اختر قطعة...</option>
+                    {inventory.map(item => (
+                      <option key={item.id} value={item.id}>{item.item_name} ({item.quantity} متوفر)</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="text-[10px] text-slate-500 font-bold uppercase block mb-1">الكمية</label>
+                  <input 
+                    type="number" 
+                    min="1"
+                    value={itemQuantity}
+                    onChange={(e) => setItemQuantity(parseInt(e.target.value))}
+                    className="w-full bg-slate-950 border border-slate-700 text-white rounded-lg p-2 text-sm focus:outline-none focus:border-blue-500"
+                  />
+                </div>
+                <div className="flex items-end">
+                  <button 
+                    onClick={handleAddPart}
+                    disabled={processing || !selectedItem}
+                    className="w-full bg-emerald-600 hover:bg-emerald-700 text-white py-2 rounded-lg font-bold flex items-center justify-center gap-2 transition-all disabled:opacity-50"
+                  >
+                    <Plus className="w-4 h-4" />
+                    إضافة
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <div className="space-y-3">
+              {parts.length === 0 ? (
+                <p className="text-center py-4 text-slate-500 text-sm italic">لم يتم تسجيل قطع غيار بعد</p>
+              ) : (
+                parts.map(part => (
+                  <div key={part.id} className="flex items-center justify-between bg-slate-800/30 p-3 rounded-xl border border-slate-800 group">
+                    <div className="flex items-center gap-3">
+                      <div className="w-8 h-8 bg-slate-800 rounded-lg flex items-center justify-center text-slate-400">
+                        <Package className="w-4 h-4" />
+                      </div>
+                      <div>
+                        <p className="text-sm font-bold text-white">{part.inventory?.item_name}</p>
+                        <p className="text-[10px] text-slate-500">الكمية: {part.quantity} | السعر: {part.inventory?.price} ج.م</p>
+                      </div>
+                    </div>
+                    {ticket.status !== 'closed' && (
+                      <button 
+                        onClick={() => handleDeletePart(part)}
+                        className="p-2 text-slate-600 hover:text-red-400 hover:bg-red-900/20 rounded-lg transition-all opacity-0 group-hover:opacity-100"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    )}
+                  </div>
+                ))
+              )}
+              {parts.length > 0 && (
+                <div className="pt-4 border-t border-slate-800 flex justify-between items-center px-2">
+                  <span className="text-sm text-slate-400">إجمالي تكلفة القطع:</span>
+                  <span className="text-lg font-bold text-emerald-400">
+                    {parts.reduce((acc, curr) => acc + (curr.quantity * (curr.inventory?.price || 0)), 0).toLocaleString()} ج.م
+                  </span>
+                </div>
+              )}
+            </div>
+          </div>
+
           <div className="bg-slate-900 p-6 rounded-2xl shadow-sm border border-slate-800">
             <h3 className="font-bold text-lg mb-4 text-white border-b border-slate-800 pb-2">تفاصيل العطل</h3>
             <div className="space-y-4">

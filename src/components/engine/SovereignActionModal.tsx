@@ -74,15 +74,17 @@ export default function SovereignActionModal({
       // Inject Geo-Location for Tickets (Create Mode Only)
       if (tableName === 'tickets' && !initialData) {
         if (!latitude || !longitude) {
-          alert('يجب تفعيل الموقع الجغرافي لتسجيل بلاغ جديد');
-          getLocation();
-          return;
+          const proceed = confirm('لم يتم تحديد الموقع الجغرافي. هل تريد المتابعة بدون إحداثيات؟');
+          if (!proceed) return;
+          
+          // Fallback to 0,0 if user proceeds without GPS
+          data.reported_lat = 0;
+          data.reported_lng = 0;
+        } else {
+          data.reported_lat = latitude;
+          data.reported_lng = longitude;
         }
-        data.reported_lat = latitude;
-        data.reported_lng = longitude;
         data.created_by = user?.id;
-        // In a real scenario, we would fetch the user's branch_id here
-        // data.branch_id = user?.branch_id
       }
 
       let result;
@@ -115,78 +117,99 @@ export default function SovereignActionModal({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit(onSubmit)} className="p-6 space-y-4">
-          {formConfig.fields.map((field: FormField) => (
-            <div key={field.key}>
-              <label className="block text-sm font-medium text-slate-300 mb-1">
-                {field.label} {field.required && <span className="text-red-400">*</span>}
-              </label>
-              
-              {field.type === 'textarea' ? (
-                <textarea
-                  {...register(field.key, { required: field.required })}
-                  placeholder={field.placeholder}
-                  className="w-full px-4 py-2 rounded-lg bg-slate-950 border border-slate-800 text-white focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none transition-all min-h-[100px] placeholder:text-slate-600"
-                />
-              ) : field.type === 'select' ? (
-                <select
-                  {...register(field.key, { required: field.required })}
-                  className="w-full px-4 py-2 rounded-lg bg-slate-950 border border-slate-800 text-white focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none transition-all"
-                >
-                  <option value="">اختر...</option>
-                  {field.dataSource && dynamicOptions[field.key] ? (
-                    dynamicOptions[field.key].map(opt => (
-                      <option key={opt.id} value={opt.id}>
-                        {opt.name_ar || opt.name || opt.title || opt.id}
-                      </option>
-                    ))
-                  ) : (
-                    field.options?.map(opt => (
-                      <option key={opt} value={opt}>{opt}</option>
-                    ))
-                  )}
-                </select>
-              ) : field.type === 'boolean' ? (
-                 <div className="flex items-center gap-2">
-                    <input 
-                        type="checkbox"
-                        {...register(field.key)}
-                        className="w-5 h-5 rounded border-slate-700 bg-slate-950 text-blue-500 focus:ring-blue-500 focus:ring-offset-slate-900"
-                    />
-                    <span className="text-sm text-slate-400">تفعيل / نعم</span>
-                 </div>
-              ) : (
-                <input
-                  type={field.type}
-                  {...register(field.key, { required: field.required })}
-                  placeholder={field.placeholder}
-                  className="w-full px-4 py-2 rounded-lg bg-slate-950 border border-slate-800 text-white focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none transition-all placeholder:text-slate-600"
-                />
-              )}
-              {errors[field.key] && <span className="text-xs text-red-400">هذا الحقل مطلوب</span>}
-            </div>
-          ))}
+        <form onSubmit={handleSubmit(onSubmit)} className="p-6 space-y-6">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            {formConfig.fields.map((field: FormField) => (
+              <div key={field.key} className={field.type === 'textarea' ? 'md:col-span-2' : ''}>
+                <label className="block text-sm font-medium text-slate-300 mb-2">
+                  {field.label} {field.required && <span className="text-red-500">*</span>}
+                </label>
+                
+                {field.type === 'textarea' ? (
+                  <textarea
+                    {...register(field.key, { required: field.required })}
+                    placeholder={field.placeholder}
+                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-3 text-white focus:border-blue-500 focus:ring-1 focus:ring-blue-500 outline-none transition-all min-h-[100px] placeholder:text-slate-600"
+                  />
+                ) : field.type === 'select' ? (
+                  <div className="relative">
+                    <select
+                      {...register(field.key, { required: field.required })}
+                      className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-3 text-white focus:border-blue-500 focus:ring-1 focus:ring-blue-500 outline-none transition-all appearance-none"
+                    >
+                      <option value="">اختر {field.label}...</option>
+                      {field.dataSource && dynamicOptions[field.key] ? (
+                        dynamicOptions[field.key].map(opt => (
+                          <option key={opt.id} value={opt.id}>
+                            {field.dataLabel ? opt[field.dataLabel] : (opt.name_ar || opt.name || opt.title || opt.full_name || opt.id)}
+                          </option>
+                        ))
+                      ) : (
+                        field.options?.map(opt => (
+                          <option key={opt} value={opt}>{opt}</option>
+                        ))
+                      )}
+                    </select>
+                    <div className="absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none text-slate-500">
+                      <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7"></path></svg>
+                    </div>
+                  </div>
+                ) : field.type === 'boolean' ? (
+                   <label className="flex items-center gap-3 bg-slate-950 border border-slate-800 rounded-xl px-4 py-3 cursor-pointer hover:border-slate-700 transition-colors">
+                      <div className="relative">
+                        <input 
+                            type="checkbox"
+                            {...register(field.key)}
+                            className="sr-only peer"
+                        />
+                        <div className="w-10 h-5 bg-slate-800 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-blue-800 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-slate-400 after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-blue-600 peer-checked:after:bg-white"></div>
+                      </div>
+                      <span className="text-sm text-slate-400 select-none">تفعيل {field.label}</span>
+                   </label>
+                ) : (
+                  <input
+                    type={field.type}
+                    {...register(field.key, { required: field.required })}
+                    placeholder={field.placeholder}
+                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-3 text-white focus:border-blue-500 focus:ring-1 focus:ring-blue-500 outline-none transition-all placeholder:text-slate-600"
+                  />
+                )}
+                {errors[field.key] && <span className="text-xs text-red-400 mt-1 block">هذا الحقل مطلوب</span>}
+              </div>
+            ))}
+          </div>
 
           {/* Geo-Location Status for Tickets */}
           {tableName === 'tickets' && !initialData && (
-            <div className={`p-3 rounded-lg text-xs flex items-center gap-2 ${
+            <div className={`p-3 rounded-lg text-xs flex items-center justify-between ${
               geoError ? 'bg-red-900/20 text-red-400 border border-red-900/50' : 
               latitude ? 'bg-emerald-900/20 text-emerald-400 border border-emerald-900/50' : 
               'bg-blue-900/20 text-blue-400 border border-blue-900/50'
             }`}>
-              {geoLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <MapPin className="w-4 h-4" />}
-              <span>
-                {geoError ? geoError : 
-                 latitude ? `تم تحديد الموقع: ${latitude.toFixed(4)}, ${longitude?.toFixed(4)}` : 
-                 'جاري تحديد موقعك الجغرافي...'}
-              </span>
+              <div className="flex items-center gap-2">
+                {geoLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <MapPin className="w-4 h-4" />}
+                <span>
+                  {geoError ? geoError : 
+                   latitude ? `تم تحديد الموقع: ${latitude.toFixed(4)}, ${longitude?.toFixed(4)}` : 
+                   'جاري تحديد موقعك الجغرافي...'}
+                </span>
+              </div>
+              {(geoError || !latitude) && !geoLoading && (
+                <button 
+                  type="button" 
+                  onClick={getLocation}
+                  className="px-2 py-1 bg-slate-800 hover:bg-slate-700 rounded border border-slate-700 transition-colors"
+                >
+                  إعادة محاولة
+                </button>
+              )}
             </div>
           )}
 
           <div className="pt-4 flex items-center gap-3">
             <button
               type="submit"
-              disabled={isSubmitting || (tableName === 'tickets' && !initialData && !latitude)}
+              disabled={isSubmitting}
               className="flex-1 bg-blue-600 hover:bg-blue-700 text-white font-bold py-2.5 px-4 rounded-xl transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2 shadow-lg shadow-blue-900/20"
             >
               {isSubmitting ? <Loader2 className="w-4 h-4 animate-spin" /> : (initialData ? 'تحديث البيانات' : 'حفظ البيانات')}
