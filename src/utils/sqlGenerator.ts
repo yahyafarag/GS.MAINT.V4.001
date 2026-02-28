@@ -1,4 +1,4 @@
-import { FormField } from '../types';
+import { FormField } from '@/src/shared/types';
 
 export const generateMigrationSQL = (tableName: string, fields: FormField[]) => {
   let sql = `-- Migration Script for table: ${tableName}\n`;

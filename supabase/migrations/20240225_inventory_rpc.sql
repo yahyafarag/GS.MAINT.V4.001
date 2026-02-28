@@ -25,8 +25,8 @@ BEGIN
   END IF;
 
   -- 3. Insert transaction record
-  INSERT INTO inventory_transactions (ticket_id, item_id, quantity, technician_id)
-  VALUES (p_ticket_id, p_item_id, p_quantity, p_technician_id);
+  INSERT INTO inventory_transactions (ticket_id, item_id, quantity, technician_id, transaction_type)
+  VALUES (p_ticket_id, p_item_id, p_quantity, p_technician_id, 'usage');
 
   -- 4. Update inventory stock
   UPDATE inventory

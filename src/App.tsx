@@ -1,26 +1,26 @@
 import React from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
-import { AuthProvider } from './contexts/AuthContext';
+import { AuthProvider } from '@/src/modules/auth/context/AuthContext';
 import { Toaster } from 'sonner';
-import ProtectedLayout from './components/layout/ProtectedLayout';
-import RoleProtectedRoute from './components/layout/RoleProtectedRoute';
-import LoginPage from './pages/LoginPage';
+import ProtectedLayout from '@/src/shared/components/layout/ProtectedLayout';
+import RoleProtectedRoute from '@/src/shared/components/layout/RoleProtectedRoute';
+import LoginPage from '@/src/modules/auth/pages/LoginPage';
 
 // Pages
-import Dashboard from './pages/Dashboard';
-import SectorsPage from './pages/SectorsPage';
-import AreasPage from './pages/AreasPage';
-import BrandsPage from './pages/BrandsPage';
-import BranchesPage from './pages/BranchesPage';
-import AssetsPage from './pages/AssetsPage';
-import CategoriesPage from './pages/CategoriesPage';
-import TicketsPage from './pages/TicketsPage';
-import TicketDetailsPage from './pages/TicketDetailsPage';
-import InventoryPage from './pages/InventoryPage';
-import UsersPage from './pages/UsersPage';
-import EvaluationsPage from './pages/EvaluationsPage';
-import ReportsPage from './pages/ReportsPage';
-import SchemaEditorPage from './pages/SchemaEditorPage';
+import Dashboard from '@/src/modules/dashboard/pages/Dashboard';
+import SectorsPage from '@/src/modules/organization/pages/SectorsPage';
+import AreasPage from '@/src/modules/organization/pages/AreasPage';
+import BrandsPage from '@/src/modules/organization/pages/BrandsPage';
+import BranchesPage from '@/src/modules/organization/pages/BranchesPage';
+import AssetsPage from '@/src/modules/assets/pages/AssetsPage';
+import CategoriesPage from '@/src/modules/system/pages/CategoriesPage';
+import TicketsPage from '@/src/modules/tickets/pages/TicketsPage';
+import TicketDetailsPage from '@/src/modules/tickets/pages/TicketDetailsPage';
+import InventoryPage from '@/src/modules/inventory/pages/InventoryPage';
+import UsersPage from '@/src/modules/system/pages/UsersPage';
+import EvaluationsPage from '@/src/modules/system/pages/EvaluationsPage';
+import ReportsPage from '@/src/modules/dashboard/pages/ReportsPage';
+import SchemaEditorPage from '@/src/modules/system/pages/SchemaEditorPage';
 
 export default function App() {
   return (

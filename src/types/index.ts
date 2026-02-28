@@ -23,6 +23,7 @@ export interface FormField {
 export interface FormConfig {
   title: string;
   fields: FormField[];
+  requires_location?: boolean;
 }
 
 export interface ColumnConfig {

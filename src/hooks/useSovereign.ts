@@ -72,6 +72,9 @@ export function useSovereign({
             endDate.setDate(endDate.getDate() + 1);
             query = query.lt(key, endDate.toISOString());
           }
+        } else if (typeof value === 'object' && value.like) {
+          // Partial Match (Text)
+          query = query.ilike(key, `%${value.like}%`);
         } else {
           // Exact Match
           query = query.eq(key, value);
@@ -133,6 +136,49 @@ export function useSovereign({
       }
     };
   }, [fetchData, enableRealtime, tableName]);
+
+  const fetchAllData = async () => {
+    try {
+      let query = supabase.from(tableName).select(selectQuery);
+      
+      if (sortColumn) {
+        query = query.order(sortColumn, { ascending });
+      }
+
+      Object.entries(filters).forEach(([key, value]) => {
+        if (!value) return;
+        if (typeof value === 'object' && (value.start || value.end)) {
+          if (value.start) query = query.gte(key, value.start);
+          if (value.end) {
+            const endDate = new Date(value.end);
+            endDate.setDate(endDate.getDate() + 1);
+            query = query.lt(key, endDate.toISOString());
+          }
+        } else if (typeof value === 'object' && value.like) {
+          query = query.ilike(key, `%${value.like}%`);
+        } else {
+          query = query.eq(key, value);
+        }
+      });
+
+      if (searchTerm && schema?.list_config?.columns) {
+        const searchColumns = schema.list_config.columns
+          .filter((col: any) => col.type === 'text')
+          .map((col: any) => `${col.key}.ilike.%${searchTerm}%`);
+        
+        if (searchColumns.length > 0) {
+          query = query.or(searchColumns.join(','));
+        }
+      }
+
+      const { data: allData, error: allDataError } = await query;
+      if (allDataError) throw allDataError;
+      return allData || [];
+    } catch (err) {
+      console.error('Export fetch error:', err);
+      return [];
+    }
+  };
 
   // --- CRUD Operations ---
 
@@ -198,6 +244,7 @@ export function useSovereign({
     error,
     totalCount,
     fetchData,
+    fetchAllData,
     insertRecord,
     updateRecord,
     deleteRecord,

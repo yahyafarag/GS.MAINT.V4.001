@@ -1,20 +1,28 @@
-import { supabase } from './src/lib/supabase';
+import { supabase } from './src/shared/lib/supabase';
 
 async function debugSchema() {
+  console.log('--- Debugging Inventory Table ---');
   const { data, error } = await supabase
-    .rpc('get_foreign_keys', { table_name: 'tickets' }); // Assuming such RPC exists or we can query directly
+    .from('inventory')
+    .select('*')
+    .limit(1);
+  
+  if (error) {
+    console.error('Error fetching inventory:', error.message);
+  } else {
+    console.log('Inventory sample row keys:', Object.keys(data[0] || {}));
+  }
 
-  // Since we can't easily query information_schema directly via client unless exposed, 
-  // let's try to infer from a failed query error message which sometimes lists available relationships.
+  console.log('\n--- Debugging Fault Categories Table ---');
+  const { data: catData, error: catError } = await supabase
+    .from('fault_categories')
+    .select('*')
+    .limit(1);
   
-  // But wait, I can just try to select * from tickets and see the structure if I could.
-  
-  console.log('Debugging Schema...');
-  
-  // Let's try to query with a deliberate error to see if PostgREST gives us a hint
-  const { error: err } = await supabase.from('tickets').select('*, profiles!foobar(*)').limit(1);
-  if (err) {
-    console.log('Error hint:', err.message, err.details, err.hint);
+  if (catError) {
+    console.error('Error fetching categories:', catError.message);
+  } else {
+    console.log('Categories sample row keys:', Object.keys(catData[0] || {}));
   }
 }
 
